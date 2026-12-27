@@ -88,7 +88,14 @@ def check_http():
     assert request("POST", "/api/command", "9", {**OWN, "Host": "edu-wind-tunnel.local"})[0] == 200
     command("stop")
     assert request("POST", "/api/command", "1\n2")[0] == 400
-    assert request("POST", "/api/command", "x" * 5000)[0] in (413, 431)
+    command("9")
+    try:
+        status, _ = request("POST", "/api/command", "x" * 5000)
+        assert status in (413, 431)
+    except (ConnectionResetError, http.client.RemoteDisconnected):
+        pass  # an early error can close with the request body still unread
+    assert "SP=9.00" in command("status")
+    command("stop")
     assert "too long" in command("x" * 200) or "Unknown" in command("x" * 200)
     assert request("GET", "/nothing")[0] == 404
     # A request in pieces
@@ -114,6 +121,25 @@ def check_tcp():
         s.sendall(b"help\n" * 20 + b"stop\n")
         time.sleep(3)
         assert "SP=0.00" in command("status")
+    # A host that closes immediately after a pipeline must not lose its stop.
+    command("5")
+    with socket.create_connection(("127.0.0.1", TCP), 5) as s:
+        s.sendall(b"help\nstop\n")
+        s.shutdown(socket.SHUT_WR)
+        time.sleep(2)
+    assert "SP=0.00" in command("status")
+
+    # Two idle clients must not leave a third client's stop in the backlog.
+    command("5")
+    idle = [socket.create_connection(("127.0.0.1", TCP), 5) for _ in range(2)]
+    time.sleep(0.3)
+    with socket.create_connection(("127.0.0.1", TCP), 5) as s:
+        s.sendall(b"stop\n")
+        s.shutdown(socket.SHUT_WR)
+        time.sleep(1)
+    for connection in idle:
+        connection.close()
+    assert "SP=0.00" in command("status")
 
 
 def rpc(message, headers=None):
@@ -178,6 +204,8 @@ def main():
     try:
         assert "stored" in command("wifi ssid Lab  Network") and "stored" in command("wifi pass correct horse")
         assert "Joining" in command("wifi on")
+        time.sleep(1.2)
+        assert command("rssi_calls").strip() == "0"  # no blocking C6 RPC in the loop
         text = command("wifi status")
         assert "CONNECTED" in text and "Lab  Network" in text and "correct horse" not in text
         command("5")

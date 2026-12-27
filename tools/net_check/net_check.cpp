@@ -31,6 +31,9 @@ void executeCommandForLink(const char *line, CommandCapture &capture, bool overU
     char *end;
     double number = strtod(buffer, &end);
     if (netlink::handleWifiCommand(buffer, overUsb)) {
+    } else if (strcmp(line, "rssi_calls") == 0) {
+        snprintf(text, sizeof(text), "%d", WiFi.rssiCalls);
+        SerialOut.println(text);
     } else if (strcmp(line, "status") == 0) {
         double t = millis() / 1000.0;
         snprintf(text, sizeof(text), "STATUS|t=%.0f|V=%.2f|SP=%.2f|PWM=%d|P=%.2f|Baro=101325.00|Temp=20.0|Density=1.2041|Mode=PID|Kp=25.000|Ki=10.000|Kd=15.000|Avg=5",
@@ -61,12 +64,26 @@ static void checkDhcp() {
     assert(dhcpReply(in, 239, board, host, out) == 0);           // cut off
 }
 
+static void checkUsbFilter() {
+    const uint8_t board[4] = {192, 168, 242, 1}, other[4] = {192, 168, 1, 50};
+    uint8_t frame[54] = {};
+    frame[12] = 8;  // IPv4 EtherType
+    memcpy(frame + 26, board, 4);  // IPv4 source after the 14-byte Ethernet header
+    assert(usbnet::usbForwardAllowed(frame, sizeof(frame), board));
+    memcpy(frame + 26, other, 4);
+    assert(!usbnet::usbForwardAllowed(frame, sizeof(frame), board));  // forwarded Wi-Fi packet
+    frame[12] = 6;  // ARP is not forwarded IP traffic
+    assert(usbnet::usbForwardAllowed(frame, sizeof(frame), board));
+    assert(usbnet::usbForwardAllowed(frame, 10, board));
+}
+
 int main(int argc, char **argv) {
 #ifdef _WIN32
     WSADATA data;
     WSAStartup(MAKEWORD(2, 2), &data);
 #endif
     checkDhcp();
+    checkUsbFilter();
     g_usb = argc > 1 && strcmp(argv[1], "usb") == 0;
     netlink::begin();
     for (;;) {

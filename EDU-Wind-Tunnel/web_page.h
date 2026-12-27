@@ -32,7 +32,7 @@ static const char kWebPage[] PROGMEM = R"HTML(<!doctype html>
 <form id="gainsForm" class="row"><label>Kp <input id="kp" type="number" step="any" required></label><label>Ki <input id="ki" type="number" step="any" required></label><label>Kd <input id="kd" type="number" step="any" required></label><button>Set gains</button></form>
 <form id="averageForm" class="row"><label>Average N <input id="average" type="number" min="1" max="50" step="1" required></label><button>Set average</button></form>
 </div><div class="controls"><button id="relayTune" class="secondary">Relay tune</button><button id="stune" class="secondary">sTune</button><button id="calibrate" class="secondary">Calibrate pressure</button><button id="help" class="secondary">Help</button></div><p class="hint">Calibration stops the fan and takes about 23 seconds. During a tune, only stop and status are accepted.</p></section>
-<section><h2>Network (Wi-Fi)</h2><div class="grid"><div class="readout"><small>State</small><b id="wifiState">—</b></div><div class="readout"><small>Address</small><b id="wifiIp">—</b></div><div class="readout"><small>Signal</small><b id="wifiRssi">—</b></div></div>
+<section><h2>Network (Wi-Fi)</h2><div class="grid"><div class="readout"><small>State</small><b id="wifiState">—</b></div><div class="readout"><small>Address</small><b id="wifiIp">—</b></div></div>
 <form id="wifiForm" class="controls hidden"><label>Network name <input id="ssid" style="width:200px" maxlength="32" autocomplete="off" required></label><label>Password <input id="wifiPass" type="password" style="width:200px" maxlength="64" autocomplete="new-password"></label><button>Join and Store</button><button type="button" id="wifiOff" class="secondary">Wi-Fi off</button></form><p class="hint" id="wifiMessage">To change the Wi-Fi setup, connect the USB cable and open <code>http://192.168.242.1/</code>.</p></section>
 <section><h2>Command console</h2><div id="console" class="console" aria-live="polite"></div><div class="controls"><input id="commandInput" style="width:70%" placeholder="command, e.g. status or help" aria-label="Command"><button id="sendCommand">Send</button></div></section>
 </main>
@@ -72,7 +72,7 @@ function render(s) {
   $("pressure").textContent = s.P || "—"; $("baro").textContent = s.Baro || "—"; $("temperature").textContent = s.Temp || "—";
   $("density").textContent = s.Density || "—"; $("mode").textContent = s.Mode || "—";
   $("gains").textContent = "Kp " + (s.Kp || "—") + " · Ki " + (s.Ki || "—") + " · Kd " + (s.Kd || "—") + " · average " + (s.Avg || "—");
-  $("wifiState").textContent = s.WIFI || "—"; $("wifiIp").textContent = s.IP || "—"; $("wifiRssi").textContent = s.RSSI ? s.RSSI + " dBm" : "—";
+  $("wifiState").textContent = s.WIFI || "—"; $("wifiIp").textContent = s.IP || "—";
   const t = performance.now() / 1000; samples.push({t, v: Number(s.V) || 0}); samples = samples.filter(p => p.t >= t - WINDOW_S);
   drawPlot();
 }

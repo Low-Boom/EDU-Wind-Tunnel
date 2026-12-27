@@ -11,7 +11,8 @@ struct FakeWiFi {
     void setHostname(const char *) {}
     void disconnect() { state = WL_DISCONNECTED; }
     void begin(const char *, const char *, int, const uint8_t *, bool) { state = WL_CONNECTED; }
-    int RSSI() { return -50; }
+    int rssiCalls = 0;
+    int RSSI() { ++rssiCalls; return -50; }
     IPAddress localIP() { return {}; }
 };
 extern FakeWiFi WiFi;

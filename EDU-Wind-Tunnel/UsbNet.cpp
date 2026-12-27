@@ -48,6 +48,7 @@ char g_hostMac[13];                     // the computer's side, as USB text
 // is dropped and TCP sends it again.
 esp_err_t transmit(void *, void *buffer, size_t len) {
     if (len > kMaxFrame) return ESP_ERR_INVALID_SIZE;
+    if (!usbnet::usbForwardAllowed((const uint8_t *)buffer, len, kBoardIp)) return ESP_OK;
     Frame *f = (Frame *)malloc(sizeof(Frame) + len);
     if (!f) return ESP_ERR_NO_MEM;
     f->len = (uint16_t)len;

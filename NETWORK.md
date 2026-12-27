@@ -52,7 +52,7 @@ Tools: `set_target`, `stop`, `set_gains`, `relay_tune`, `start_stune`, `calibrat
 
 ## TCP
 
-Port **4242** accepts the serial command set, one command per line (CR or LF at the end). The reply is the text that the serial port shows. Two hosts can connect at the same time. The live data lines go to the serial port only; use `status` for the present values.
+Port **4242** accepts the serial command set, one command per line (CR or LF at the end). The reply is the text that the serial port shows. Two hosts can connect at the same time. If both slots are occupied, the oldest connection is replaced so a new stop is not left queued. The live data lines go to the serial port only; use `status` for the present values.
 
 ## HTTP
 

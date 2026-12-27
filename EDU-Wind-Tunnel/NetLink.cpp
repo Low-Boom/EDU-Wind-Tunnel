@@ -61,7 +61,6 @@ Preferences g_prefs;
 bool g_usbStarted = false;
 bool g_mdnsStarted = false;
 unsigned long g_lastWifiPoll = 0;
-int g_wifiRssi = 0;
 
 NetworkServer g_httpServer(kHttpPort, 4);
 NetworkServer g_tcpServer(kTcpPort, 2);
@@ -149,10 +148,7 @@ void printWifiStatus() {
     if (WiFi.status() == WL_CONNECTED) {
         String ip = WiFi.localIP().toString();
         SerialOut.print("        Address: ");
-        SerialOut.print(ip.c_str());
-        SerialOut.print(" | RSSI: ");
-        SerialOut.print(g_wifiRssi);
-        SerialOut.println(" dBm");
+        SerialOut.println(ip.c_str());
     }
     SerialOut.print("        USB address: ");
     SerialOut.println(g_usbStarted ? kUsbAddress : "not available");
@@ -428,25 +424,48 @@ void readTcp(TcpSlot &s) {
     }
 }
 
+void openTcp(TcpSlot &s, NetworkClient &client) {
+    s.client = client;
+    // Keepalive frees a slot when a host disappears without closing cleanly.
+    int on = 1, idle = 10, interval = 5, count = 3, fd = s.client.fd();
+    setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof(on));
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval));
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof(count));
+    s.open = true;
+    s.usb = peerIsUsb(s.client);
+    s.firstLine = true;
+    s.lineLen = 0;
+    s.lineTooLong = false;
+    s.txPos = 0;
+    s.sentMs = millis();
+    s.capture.clear();
+}
+
 void serviceTcp() {
-    for (TcpSlot &s : g_tcp) {
-        if (!s.open) {
-            s.client = g_tcpServer.accept();
-            if (!s.client) continue;
-            // An idle host may stay; keepalive frees the slot of one that is gone.
-            int on = 1, idle = 10, interval = 5, count = 3, fd = s.client.fd();
-            setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof(on));
-            setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
-            setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval));
-            setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof(count));
-            s.open = true;
-            s.usb = peerIsUsb(s.client);
-            s.firstLine = true;
-            s.lineLen = 0;
-            s.lineTooLong = false;
-            s.txPos = 0;
-            s.capture.clear();
+    // Accept even when both slots are occupied. Otherwise a third host's stop
+    // can remain in the listen backlog forever. Replace the oldest connection.
+    NetworkClient client = g_tcpServer.accept();
+    if (client) {
+        TcpSlot *slot = nullptr;
+        for (TcpSlot &s : g_tcp) {
+            if (!s.open) {
+                slot = &s;
+                break;
+            }
         }
+        if (!slot) {
+            slot = &g_tcp[0];
+            for (TcpSlot &s : g_tcp) {
+                if (s.sentMs < slot->sentMs) slot = &s;
+            }
+            stopTcp(*slot);
+        }
+        openTcp(*slot, client);
+    }
+
+    for (TcpSlot &s : g_tcp) {
+        if (!s.open) continue;
         // The next command waits for the reply before it. But a stop must run
         // also when the host does not read: after 1 s the reply is given up.
         if (s.txPos == s.capture.length() || millis() - s.sentMs > kTcpStallMs) readTcp(s);
@@ -456,9 +475,12 @@ void serviceTcp() {
         if (sent > 0) {
             s.txPos += (size_t)sent;
             s.sentMs = millis();
+        } else if (sent < 0) {
+            s.txPos = s.capture.length();  // the peer is gone; do not delay each line
         }
-        // connected() stays true until all received input is read.
-        if (!s.client.connected()) stopTcp(s);
+        // The core can buffer unread input after connected() returns false.
+        // Drain that input before closing; only a peer with no input is done.
+        if (!s.client.connected() && s.client.available() <= 0) stopTcp(s);
     }
 }
 
@@ -483,8 +505,8 @@ void service() {
     unsigned long now = millis();
     if (now - g_lastWifiPoll >= 1000) {
         g_lastWifiPoll = now;
+        // Do not call WiFi.RSSI() here: on ESP-Hosted it can wait for the C6.
         if (WiFi.status() == WL_CONNECTED) {
-            g_wifiRssi = WiFi.RSSI();   // a request to the ESP32-C6: not on every pass
             if (!g_mdnsStarted && MDNS.begin(kHostname)) {
                 g_mdnsStarted = true;
                 MDNS.addService("http", "tcp", kHttpPort);
@@ -570,8 +592,6 @@ void printStatusFields() {
         String ip = WiFi.localIP().toString();
         SerialOut.print("|IP=");
         SerialOut.print(ip.c_str());
-        SerialOut.print("|RSSI=");
-        SerialOut.print(g_wifiRssi);
     }
 }
 
