@@ -8,8 +8,8 @@
  * Why: on a native USB serial port (SERIAL_TX_CAN_BLOCK, see
  * PlatformConfig.h) Serial.write() waits while the host keeps the port open
  * but does not read (paused logger, terminal in selection mode, script that
- * only writes). On the Uno R4 Minima it waits for good; on the ESP32-P4 up
- * to about 2 s per write (USB Serial/JTAG port), and one message is many
+ * only writes). On the ESP32-P4 it waits up to about 2 s per write
+ * (USB Serial/JTAG port), and one message is many
  * writes. loop() would stop there with the fan running, and with it the PID,
  * the stop command and the safety checks.
  *
@@ -40,7 +40,7 @@
 // Longest wait for the host to read; once per stall, not per call
 const unsigned long SERIAL_STALL_TIMEOUT_MS = 50;
 // Free bytes that show the host reads again. The smallest transmit buffer
-// is 256 bytes (Uno R4 Minima, ESP32-P4 USB Serial/JTAG).
+// is 256 bytes (ESP32-P4 USB Serial/JTAG).
 const int SERIAL_RESUME_ROOM = 128;
 
 // Fixed-size reply buffer for commands received over TCP or HTTP. A fixed

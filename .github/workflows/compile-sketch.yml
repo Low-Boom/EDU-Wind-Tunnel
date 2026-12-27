@@ -33,7 +33,7 @@ jobs:
       fail-fast: false
       matrix:
         # Environments of platformio.ini (cores and library versions are pinned there)
-        env: [esp32p4, esp32p4_r3, uno_r4_minima, uno_r4_wifi]
+        env: [esp32p4, esp32p4_r3]
 
     steps:
       - uses: actions/checkout@v4
@@ -67,16 +67,6 @@ jobs:
               - name: esp32:esp32
                 source-url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
                 version: 3.3.12
-          - name: Uno R4 Minima
-            fqbn: arduino:renesas_uno:minima
-            platforms: |
-              - name: arduino:renesas_uno
-                version: 1.6.0
-          - name: Uno R4 WiFi
-            fqbn: arduino:renesas_uno:unor4wifi
-            platforms: |
-              - name: arduino:renesas_uno
-                version: 1.6.0
 
     steps:
       - uses: actions/checkout@v4

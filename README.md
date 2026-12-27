@@ -9,7 +9,6 @@ Developed for use with the [Modular Wind Tunnel for STEM Education](https://www.
 [![Version](https://img.shields.io/badge/version-1.4.1-brightgreen.svg)](https://github.com/Low-Boom/EDU-wind-tunnel/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![ESP32-P4](https://img.shields.io/badge/ESP32--P4-supported-E7352C?logo=espressif)](https://www.waveshare.com/product/arduino/boards-kits/esp32-p4/esp32-p4-wifi6-touch-lcd-7b.htm)
-[![Uno R4](https://img.shields.io/badge/Arduino-Uno%20R4-00979D?logo=arduino)](https://store-usa.arduino.cc/pages/uno-r4)
 
 ---
 
@@ -20,7 +19,7 @@ Developed for use with the [Modular Wind Tunnel for STEM Education](https://www.
 - Manual PID gains with one serial command.
 - Air density from the temperature and pressure of the barometric sensor.
 - Zero calibration of the differential pressure sensor at start-up and on command.
-- Automatic search for both sensors on the I2C buses of the board.
+- Automatic search for both sensors on the I2C bus.
 - Safety functions that stop the fan (see [Safety](#safety)).
 - Board-hosted GUI with velocity-versus-time plot and pressure/barometer readouts (ESP32-P4).
 - Control page over the USB cable or Wi-Fi, and TCP port 4242 with the serial command set (ESP32-P4).
@@ -30,8 +29,7 @@ Developed for use with the [Modular Wind Tunnel for STEM Education](https://www.
 
 | Microcontroller board | PlatformIO environment | Arduino IDE board package | Status |
 |---|---|---|---|
-| ESP32-P4 boards, for example Waveshare ESP32-P4-WiFi6-Touch-LCD-7B or M5Stack Tab5 | `esp32p4`, `esp32p4_r3` | "esp32 by Espressif Systems" | Recommended |
-| Arduino Uno R4 Minima, Arduino Uno R4 WiFi | `uno_r4_minima`, `uno_r4_wifi` | "Arduino UNO R4 Boards" | Alternative |
+| ESP32-P4 boards, for example Waveshare ESP32-P4-WiFi6-Touch-LCD-7B or M5Stack Tab5 | `esp32p4`, `esp32p4_r3` | "esp32 by Espressif Systems" | Supported |
 
 For all other boards, `PlatformConfig.h` stops the build with an `#error`.
 
@@ -43,7 +41,7 @@ You also need:
 - A PWM fan with its own power supply
 - A logic level shifter for some board and fan combinations
 
-[HARDWARE.md](HARDWARE.md) gives the parts list, the pins, and the wiring for each board and fan.
+[HARDWARE.md](HARDWARE.md) gives the parts list, the pins, and the wiring for the board and fan.
 
 ## Safety
 
@@ -88,8 +86,6 @@ PlatformIO is the recommended tool. `platformio.ini` sets the board package, the
    |---|---|
    | `esp32p4` (default) | ESP32-P4, chip revision before v3.0 |
    | `esp32p4_r3` | ESP32-P4, chip revision v3.0 or newer |
-   | `uno_r4_minima` | Arduino Uno R4 Minima |
-   | `uno_r4_wifi` | Arduino Uno R4 WiFi |
 
    ESP32-P4: the environment must match the chip revision of your ESP32-P4. The upload output of esptool shows the chip revision. For the M5Stack Tab5, also read [M5Stack Tab5 I2C pins](HARDWARE.md#m5stack-tab5-i2c-pins).
 5. Disconnect the fan power.
@@ -140,10 +136,8 @@ PlatformIO is the recommended tool. `platformio.ini` sets the board package, the
 1. Install [Arduino IDE 2.x](https://www.arduino.cc/en/software).
 2. Open **Tools > Board > Boards Manager**. Install the board package:
    - ESP32-P4: **esp32 by Espressif Systems**, version 3.3.12 (the version that `platformio.ini` and the CI build use). If the package is not in the list, add `https://espressif.github.io/arduino-esp32/package_esp32_index.json` in **File > Preferences > Additional boards manager URLs**.
-   - Uno R4: **Arduino UNO R4 Boards**.
 3. Select the board in **Tools > Board**:
    - ESP32-P4: **ESP32P4 Dev Module**. For the M5Stack Tab5, also read [M5Stack Tab5 I2C pins](HARDWARE.md#m5stack-tab5-i2c-pins).
-   - Uno R4: **Arduino UNO R4 Minima** or **Arduino UNO R4 WiFi**.
 4. ESP32-P4 only: select **Tools > Chip Variant**: **Before v3.00** (default) or **v3.00 or newer**. The Chip Variant must match the chip revision of your ESP32-P4. The upload output of esptool shows the chip revision.
 5. Open **Tools > Manage Libraries**. Install QuickPID, sTune, DFRobot_LWLP, DFRobot_BMP58X, and DFRobot_RTU in the versions that [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md#libraries) gives.
 
@@ -223,7 +217,7 @@ Example (simulation, target airspeed 10 m/s):
 Additional parts at the end of a data line:
 
 - ` | Kp:<Kp> Ki:<Ki> Kd:<Kd> Avg:<N>`: the present gains and averaging length. Every 20th line in PID mode (no auto-tune running), thus every 4 s.
-- ` | Skipped:<n>`: the number of data lines that the firmware did not show, because the computer did not read the serial port. This occurs only on a native USB port: the Uno R4 Minima, and the ESP32-P4 with USB CDC on boot (PlatformIO: `-DARDUINO_USB_CDC_ON_BOOT=1` in `build_flags`; Arduino IDE: **Tools > USB CDC On Boot: Enabled**).
+- ` | Skipped:<n>`: the number of data lines that the firmware did not show, because the computer did not read the serial port. This occurs only on the ESP32-P4 with USB CDC on boot (PlatformIO: `-DARDUINO_USB_CDC_ON_BOOT=1` in `build_flags`; Arduino IDE: **Tools > USB CDC On Boot: Enabled**).
 
 On these ports, the firmware waits at most 50 ms for the computer to read. Other text that does not fit into the transmit buffer in this time is lost. When the computer reads again, the next text starts with `[WARN] <n> bytes of output lost: the host did not read`.
 
@@ -252,9 +246,9 @@ To change a default, edit the constant, then upload again. The `.ino` constants 
 | `KP_MIN`, `KP_MAX`, `KI_MIN`, `KI_MAX`, `KD_MIN`, `KD_MAX` | `EDU-Wind-Tunnel.ino` | 1.0-100.0, 0.1-50.0, 0.1-50.0 | Gain limits for `tune <Kp> <Ki> <Kd>` and both auto-tunes. |
 | `MAX_PWM_CHANGE_PER_CYCLE` | `EDU-Wind-Tunnel.ino` | 25 | Largest change of the PWM value per update in PID mode. |
 | `MIN_TUNE_SETPOINT` | `EDU-Wind-Tunnel.ino` | 2.0 m/s | Lowest target airspeed for `tune` and `stune`. |
-| `FAN_PWM_PIN` | `PlatformConfig.h` | 4 (ESP32-P4), 9 (Uno R4) | Fan PWM output pin. |
-| `I2C_SDA_PIN`, `I2C_SCL_PIN` | `PlatformConfig.h` | -1 | -1 = the default I2C pins of the selected board. Change them only on the ESP32-P4. On the Uno R4 they must stay -1. |
-| `FAN_PWM_FREQUENCY_HZ` | `PlatformConfig.h` | 25000 (ESP32-P4), 0 (Uno R4) | Fan PWM frequency in Hz. 0 = core default (490 Hz on the Uno R4). |
+| `FAN_PWM_PIN` | `PlatformConfig.h` | 4 | Fan PWM output pin. |
+| `I2C_SDA_PIN`, `I2C_SCL_PIN` | `PlatformConfig.h` | -1 | -1 = the default I2C pins of the selected board. |
+| `FAN_PWM_FREQUENCY_HZ` | `PlatformConfig.h` | 25000 | Fan PWM frequency in Hz. |
 
 [TUNING_GUIDE.md](TUNING_GUIDE.md#settings) gives the auto-tune settings (for example `STUNE_METHOD`). [HARDWARE.md](HARDWARE.md#pin-assignments) describes the pins.
 
@@ -301,7 +295,7 @@ You can control the firmware from an Android phone with the [Serial USB Terminal
 | [TUNING_GUIDE.md](TUNING_GUIDE.md) | How the controller works, manual tuning, relay auto-tune, sTune |
 | [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) | Library versions and licenses, tunnel design license |
 | [platformio.ini](platformio.ini) | PlatformIO environments, library versions and serial monitor settings |
-| [.github/workflows/compile-sketch.yml](.github/workflows/compile-sketch.yml) | CI workflow "Compile sketch". On each push and pull request, it compiles the firmware for the ESP32-P4 (both chip variants), the Uno R4 Minima and the Uno R4 WiFi, with PlatformIO and with the Arduino toolchain. |
+| [.github/workflows/compile-sketch.yml](.github/workflows/compile-sketch.yml) | CI workflow "Compile sketch". On each push and pull request, it compiles the firmware for both ESP32-P4 chip variants, with PlatformIO and with the Arduino toolchain. |
 | `3D Print Files/` | Changed tunnel parts with static pressure taps |
 
 ## Planned

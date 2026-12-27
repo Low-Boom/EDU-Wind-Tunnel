@@ -13,7 +13,7 @@
  *   <t>s | V:<m/s> | SP:<m/s> | PWM:<0-255> | P:<Pa> | Temp:<C> | Err:<m/s>
  *
  * Type `help` in the serial monitor (115200 baud) for the command list.
- * Boards: ESP32-P4 and Arduino Uno R4 Minima / WiFi (see PlatformConfig.h).
+ * Board: ESP32-P4 (see PlatformConfig.h).
  *
  * Copyright (c) 2025 Low-Boom
  * Licensed under MIT License
@@ -305,24 +305,17 @@ void setup() {
     // I2C. Keep the core default clock (100 kHz standard mode): both sensors
     // support it and it is more forgiving of long sensor wires than 400 kHz.
     SerialOut.print("[INIT] I2C bus...");
-    #if defined(ARDUINO_ARCH_ESP32)
-        bool i2cStarted = Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);   // -1 = board default
-        int sdaPin = (I2C_SDA_PIN >= 0) ? I2C_SDA_PIN : SDA;
-        int sclPin = (I2C_SCL_PIN >= 0) ? I2C_SCL_PIN : SCL;
-        unsigned long clockKHz = Wire.getClock() / 1000;
-    #else
-        Wire.begin();                    // Uno R4: fixed pins, returns nothing
-        bool i2cStarted = true;
-        int sdaPin = SDA, sclPin = SCL;
-        unsigned long clockKHz = 100;    // Wire.begin() always sets 100 kHz (no getter)
-    #endif
+    bool i2cStarted = Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);   // -1 = board default
+    int sdaPin = (I2C_SDA_PIN >= 0) ? I2C_SDA_PIN : SDA;
+    int sclPin = (I2C_SCL_PIN >= 0) ? I2C_SCL_PIN : SCL;
+    unsigned long clockKHz = Wire.getClock() / 1000;
     if (!i2cStarted) {
         SerialOut.println(" FAILED");
         haltWithError("I2C bus could not be started - check I2C_SDA_PIN/I2C_SCL_PIN in PlatformConfig.h");
     }
     SerialOut.print(" OK (SDA "); SerialOut.print(sdaPin); SerialOut.print(", SCL "); SerialOut.print(sclPin);
     SerialOut.print(", "); SerialOut.print(clockKHz); SerialOut.println(" kHz)");
-    scanAllI2CBuses(SerialOut);
+    scanI2CBus(SerialOut);
 
     initPressureSensor();
     initBarometer();
@@ -436,9 +429,8 @@ void loop() {
 // Sensors
 // ===========================================================================
 
-// The LWLP5000's fixed address 0x00 is outside the scanner's range, so it is
-// probed on each bus (header and, on the Uno R4 WiFi, Qwiic). The driver
-// takes its bus in the constructor, so it is created once the bus is known.
+// The LWLP5000's fixed address 0x00 is outside the scanner's range, so probe
+// it directly on Wire. The driver takes its bus in the constructor.
 void initPressureSensor() {
     SerialOut.print("[INIT] LWLP5000 differential pressure sensor (DFRobot SEN0343)...");
     const char *busName = nullptr;
@@ -694,16 +686,14 @@ float maxAirspeed() {
 void setFanPwm(int pwm) {
     pwm = constrain(pwm, 0, 255);
     if (pwm == fanPwm) return;
-    #if defined(ARDUINO_ARCH_ESP32)
-        // First write: attach the PWM (LEDC) channel with analogWrite(0), then
-        // change its frequency. Before the pin is attached, arduino-esp32
-        // 3.0.0-3.3.0 ignore analogWriteFrequency() (only later versions keep
-        // it for the attach), so this order works on every 3.x core.
-        if (fanPwm < 0 && FAN_PWM_FREQUENCY_HZ > 0) {
-            analogWrite(FAN_PWM_PIN, 0);
-            analogWriteFrequency(FAN_PWM_PIN, FAN_PWM_FREQUENCY_HZ);
-        }
-    #endif
+    // First write: attach the PWM (LEDC) channel with analogWrite(0), then
+    // change its frequency. Before the pin is attached, arduino-esp32
+    // 3.0.0-3.3.0 ignore analogWriteFrequency() (only later versions keep
+    // it for the attach), so this order works on every 3.x core.
+    if (fanPwm < 0 && FAN_PWM_FREQUENCY_HZ > 0) {
+        analogWrite(FAN_PWM_PIN, 0);
+        analogWriteFrequency(FAN_PWM_PIN, FAN_PWM_FREQUENCY_HZ);
+    }
     analogWrite(FAN_PWM_PIN, pwm);
     fanPwm = pwm;
 }

@@ -30,12 +30,11 @@ The same parts are in the folder `3D Print Files/` of this repository (`.3MF` an
 
 ### Microcontroller board
 
-Use one of these boards:
+Use an ESP32-P4 board:
 
 - **ESP32-P4 board (recommended).** Examples:
   - [Waveshare ESP32-P4-WiFi6-Touch-LCD-7B](https://www.waveshare.com/product/arduino/boards-kits/esp32-p4/esp32-p4-wifi6-touch-lcd-7b.htm)
   - [M5Stack Tab5](https://shop.m5stack.com/products/m5stack-tab5-iot-development-kit-esp32-p4)
-- **[Arduino Uno R4](https://store-usa.arduino.cc/pages/uno-r4) Minima or Uno R4 WiFi.** Only the Uno R4 WiFi has a Qwiic connector.
 
 ### Sensors
 
@@ -106,11 +105,8 @@ NOTE: If GPIO 4 is not available on your board, change `FAN_PWM_PIN`. Use a GPIO
 The firmware uses only the `Wire` I2C bus on the ESP32-P4.
 At start-up it prints the pins that it uses, for example `[INIT] I2C bus... OK (SDA 7, SCL 8, 100 kHz)`.
 
-There are no wiring images for the ESP32-P4. Use the Uno R4 images below with these changes:
-
-- Connect the fan PWM to GPIO 4, not D9.
-- Connect the sensors to the I2C pins in the table above.
-- Use a level shifter for all fans. See [Level shifter](#level-shifter).
+Connect the fan PWM to GPIO 4 and the sensors to the I2C pins in the table above.
+Use a level shifter for all fans. See [Level shifter](#level-shifter).
 
 #### M5Stack Tab5 I2C pins
 
@@ -124,19 +120,6 @@ Use one of these two methods:
 NOTE: The CI build does not compile for the **M5Tab5** board selection.
 
 With correct pins, the start-up message is `[INIT] I2C bus... OK (SDA 53, SCL 54, 100 kHz)`.
-
-### Arduino Uno R4 Minima and Uno R4 WiFi
-
-| Function | Pin | Notes |
-|---|---|---|
-| Fan PWM | D9 | `FAN_PWM_PIN`. Core default frequency 490 Hz, 5 V logic. |
-| I2C SDA / SCL (bus `Wire`) | SDA and SCL header pins (same signals as A4 / A5) | Fixed by the board. Leave `I2C_SDA_PIN` and `I2C_SCL_PIN` at -1. The start-up message shows them as `SDA 18, SCL 19`. |
-| Qwiic connector (bus `Wire1`) | Qwiic | Uno R4 WiFi only. 3.3 V. |
-| Fan tachometer | Not used | The images show it on D2. You do not need this wire. |
-| Serial | USB | 115200 baud |
-
-NOTE: The Uno R4 uses the core default PWM frequency of 490 Hz. The Intel specification for 4-pin fans uses 25 kHz.
-At 490 Hz some PC fans can make a ticking noise at low speed. The authors used the Uno R4 with the wiring shown in this guide.
 
 ---
 
@@ -152,12 +135,10 @@ Use the level shifter as this table shows:
 |---|---|---|---|---|
 | ESP32-P4 (3.3 V) | 12 V PC fan | Yes | 3.3 V of the board | 5 V |
 | ESP32-P4 (3.3 V) | AC Infinity | Yes | 3.3 V of the board | +10 V from the fan |
-| Uno R4 (5 V) | 12 V PC fan | No. Connect D9 directly to the fan PWM wire. | - | - |
-| Uno R4 (5 V) | AC Infinity | Yes | 5 V of the board | +10 V from the fan |
 
 To connect the level shifter:
 
-1. Connect LV to the logic voltage of the board (3.3 V or 5 V).
+1. Connect LV to the logic voltage of the board (3.3 V).
 2. Connect HV to the PWM voltage of the fan (5 V or +10 V).
 3. Connect the GND pins of both sides to GND.
 4. Connect the fan PWM pin of the board to one low-voltage channel (A1-A4).
@@ -181,28 +162,19 @@ With a level shifter, connect it on the LV side.
 
 - Estimated value (not tested): about 1 kOhm to 2.2 kOhm, against the 10 kOhm pull-up of the level shifter. Use the lower value with 5 V logic.
 - A lower value pulls harder, but takes more current from the pin when it is HIGH (about 3.3 mA with 1 kOhm at 3.3 V).
-- Without a level shifter (Uno R4 with a PC fan), the pull-up inside the fan sets the necessary value. This guide has no estimate for this case. Refer to the fan datasheet.
 - After you install the resistor, reset the board with the fan power on. Make sure that the fan does not start.
 
 ### Fan power
 
 - Use a separate power supply for the fan. Do not power the fan from the microcontroller board.
 - Connect the GND of the fan supply to the GND of the board. The PWM signal needs this common ground.
-- The Uno R4 images power the board from the fan supply through VIN.
-  Do this only if the board documentation allows that voltage on VIN.
-  If not, power the board from USB and connect only GND to the fan supply.
 
 ### 12 V PC fan (140 mm tunnel)
 
 PC fans use the 5 V PWM standard (see the Noctua white paper above).
 Connect the fan PWM wire as the [Level shifter](#level-shifter) table shows:
 
-- Uno R4: connect D9 directly to the fan PWM wire.
 - ESP32-P4: connect GPIO 4 through the level shifter.
-
-The image shows an Uno R4 WiFi with a 12 V PC fan. It also shows older sensors; see [I2C sensor wiring](#i2c-sensor-wiring).
-
-<img height="600px" src="./img/Uno to 12V Fan Config.jpg" alt="Arduino Uno R4 and 12 V PC fan wiring" />
 
 ### AC Infinity inline fan (8 in tunnel)
 
@@ -211,10 +183,6 @@ The AC Infinity fans use a 10 V PWM signal. Thus all boards need the level shift
 Replace the AC Infinity UIS connector (similar to USB-C) with a standard 4-pin fan connector, for example the [Noctua NA-SEC1](https://www.noctua.at/en/products/na-sec1).
 Connect a matching female 4-pin connector to the level shifter.
 You can make these from one 4-pin fan extension cable with a crimp tool.
-
-The image shows an Uno R4 WiFi with an AC Infinity fan and the level shifter. It also shows older sensors; see [I2C sensor wiring](#i2c-sensor-wiring).
-
-<img height="600px" src="./img/Uno to AC Infinity.jpg" alt="Arduino Uno R4 and AC Infinity fan wiring" />
 
 #### AC Infinity terminal block
 
@@ -236,7 +204,7 @@ NOTE: Some newer AC Infinity models do not have this terminal block. The wire co
 ## I2C sensor wiring
 
 Both sensors use I2C at 100 kHz (the core default).
-Supply both sensor boards with 3.3 V, the same voltage as the Qwiic connector.
+Supply both sensor boards with 3.3 V.
 
 NOTE: This guide does not verify the supply range of the sensor boards. Check it on the DFRobot product page of each sensor.
 
@@ -245,32 +213,12 @@ The firmware finds both sensors on any I2C bus that it uses:
 | Board | I2C buses |
 |---|---|
 | ESP32-P4 | `Wire` (pins in the [ESP32-P4](#esp32-p4) table) |
-| Uno R4 Minima | `Wire` (SDA / SCL header) |
-| Uno R4 WiFi | `Wire` (SDA / SCL header) and `Wire1` (Qwiic connector) |
 
-You can connect both sensors to one bus (chained). On the Uno R4 WiFi, you can also put each sensor on a different bus (split).
+You can connect both sensors to one bus (chained).
 
-- The differential pressure sensor has the fixed address `0x00`. The firmware checks this address directly, first on `Wire`, then on `Wire1`.
+- The differential pressure sensor has the fixed address `0x00`. The firmware checks this address directly on `Wire`.
 - The bus scanner checks the addresses `0x01` to `0x7E` only. Thus it never lists the differential pressure sensor. This is normal.
-- The firmware finds the barometric sensor in the scan results at `0x47`, then at `0x46`, on any bus.
-
-### Uno R4 WiFi examples
-
-The two images show the Uno R4 WiFi with the Qwiic connector (`Wire1`):
-
-- **Chained:** both sensors are on the Qwiic bus. The second sensor connects to the first sensor board.
-- **Split:** the barometric sensor is on the Qwiic connector (`Wire1`). The differential pressure sensor is on the SDA / SCL header (`Wire`).
-
-The fan images above show a third option: both sensors chained on the SDA / SCL header (`Wire`).
-The Uno R4 Minima has no Qwiic connector. Use the SDA / SCL header.
-
-CAUTION: The images show older sensors that the firmware does not support: an MS4525DO differential pressure sensor (`0x28`) and a BMP390 barometer (`0x77`).
-Use the same bus connections for the DFRobot SEN0343 and SEN0665. The addresses in the images do not apply.
-
-CAUTION: Some images supply the older sensors with +5 V. The Qwiic connector supplies 3.3 V.
-Before you connect a sensor board to 5 V, make sure that its DFRobot product page permits 5 V.
-
-<img height="600px" src="./img/Uno with Qwiic Chained.jpg" alt="Arduino Uno R4 WiFi with the sensors chained on the Qwiic bus" /> <img height="600px" src="./img/Uno with Qwiic Split.jpg" alt="Arduino Uno R4 WiFi with the sensors split across the Qwiic and header buses" />
+- The firmware finds the barometric sensor in the scan results at `0x47`, then at `0x46`, on `Wire`.
 
 ### Check the sensors at start-up
 
@@ -286,7 +234,6 @@ Scanning I2C bus Wire
 ```
 
 `Total devices found on Wire: 1` is correct with both sensors connected, because the scan does not show `0x00`.
-On the Uno R4 WiFi, the scanner also shows a `Wire1` block, and the `OK` lines name the bus where each sensor is.
 
 If a sensor is missing, the firmware stops with the fan off. Examples:
 
@@ -301,7 +248,7 @@ If a sensor is missing, the firmware stops with the fan off. Examples:
 ```
 
 After a fatal error, the board LED blinks (on for 250 ms, off for 250 ms).
-This occurs only if the board has an `LED_BUILTIN`, for example D13 on the Uno R4.
+This occurs only if the board has an `LED_BUILTIN`.
 The **ESP32P4 Dev Module** and **M5Tab5** selections have no `LED_BUILTIN`, so no LED blinks.
 Correct the wiring, then reset the board.
 

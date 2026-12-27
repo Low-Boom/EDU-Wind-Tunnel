@@ -1,6 +1,6 @@
 # Network, GUI and MCP
 
-The ESP32-P4 images (`esp32p4`, `esp32p4_r3`) serve a control page, an HTTP API, an MCP server and a TCP command server. The ESP32-P4 runs all of them. The ESP32-C6 on the board supplies the Wi-Fi (ESP-Hosted). The Uno R4 images have the serial port only.
+The ESP32-P4 images (`esp32p4`, `esp32p4_r3`) serve a control page, an HTTP API, an MCP server and a TCP command server. The ESP32-P4 runs all of them. The ESP32-C6 on the board supplies the Wi-Fi (ESP-Hosted).
 
 **WARNING:** There is no password. Every computer that can reach the board can start the fan. Use a trusted network.
 

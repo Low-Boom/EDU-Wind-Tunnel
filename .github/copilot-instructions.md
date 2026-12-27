@@ -2,7 +2,7 @@
 
 ## Project overview
 
-Arduino firmware (version 1.4.1, `FIRMWARE_VERSION` in the `.ino`) that holds the airspeed of a small educational wind tunnel at a target value. A DFRobot SEN0343 (LWLP5000) differential pressure sensor measures the room air against a static pressure ring in the test section. A DFRobot SEN0665 (BMP585) barometric sensor gives the air density. QuickPID drives the fan with a PWM value (0-255). Two auto-tuners (relay and sTune) find PID gains. All control is through serial commands at 115200 baud.
+Arduino firmware (version 1.4.1, `FIRMWARE_VERSION` in the `.ino`) that holds the airspeed of a small educational wind tunnel at a target value. A DFRobot SEN0343 (LWLP5000) differential pressure sensor measures the room air against a static pressure ring in the test section. A DFRobot SEN0665 (BMP585) barometric sensor gives the air density. QuickPID drives the fan with a PWM value (0-255). Two auto-tuners (relay and sTune) find PID gains. Control is through serial commands at 115200 baud and, on ESP32-P4, network links.
 
 Readers of the docs and the serial messages are students, teachers, and makers. Some are not native English speakers.
 
@@ -14,12 +14,12 @@ EDU-Wind-Tunnel/                 # Firmware source: PlatformIO src_dir, also an 
                                  #   relay auto-tune, serial commands, output
   PlatformConfig.h               # Board selection: pins, PWM frequency, SERIAL_TX_CAN_BLOCK; #error for other boards
   SerialOut.h/.cpp               # All text output: bounded wait on a native USB port, serialHasRoom()
-  I2CScanner.h/.cpp              # Scans Wire (and Wire1 on the Uno R4 WiFi), device registry, direct probe
+  I2CScanner.h/.cpp              # Scans Wire, device registry, direct probe
   STunePIDTuner.h/.cpp           # Wrapper around sTune 2.4.0 (step test, unit conversion, e-stop, report)
 .github/workflows/compile-sketch.yml  # CI "Compile sketch" (PlatformIO and Arduino builds)
 platformio.ini                   # PlatformIO (primary build): environments, pinned versions, serial monitor
 3D Print Files/                  # Changed tunnel parts (static pressure taps)
-img/                             # Wiring photos (Uno R4, AC Infinity)
+img/                             # Wiring photos
 README.md                        # Entry page: quick start, commands, output, configuration, troubleshooting
 HARDWARE.md                      # Parts, pins, wiring, pitot tubes
 TUNING_GUIDE.md                  # Controller, manual tuning, relay auto-tune, sTune
@@ -35,15 +35,12 @@ PlatformIO is the primary build; the Arduino IDE is the alternative. Keep both w
 |---|---|---|---|
 | ESP32-P4, chip before v3.0 | arduino-esp32 3.3.12 | `esp32p4` (default) | `esp32:esp32:esp32p4` |
 | ESP32-P4, chip v3.0 or newer | arduino-esp32 3.3.12 | `esp32p4_r3` | `esp32:esp32:esp32p4:ChipVariant=postv3` |
-| Arduino Uno R4 Minima | Arduino UNO R4 Boards (Renesas) | `uno_r4_minima` | `arduino:renesas_uno:minima` |
-| Arduino Uno R4 WiFi | Arduino UNO R4 Boards (Renesas) | `uno_r4_wifi` | `arduino:renesas_uno:unor4wifi` |
 
-`PlatformConfig.h` selects the board with `ARDUINO_ARCH_ESP32` + `CONFIG_IDF_TARGET_ESP32P4`, or `ARDUINO_UNOR4_MINIMA` / `ARDUINO_UNOR4_WIFI`. Any other ESP32 chip and any other board stop the build with `#error`. Giga R1, Mega 2560, Uno R3, Nano, M5 Atom, ESP32-S3 and generic ESP32 are removed. Do not add code paths for them.
+`PlatformConfig.h` supports only ESP32-P4 (`ARDUINO_ARCH_ESP32` + `CONFIG_IDF_TARGET_ESP32P4`). Any other board stops the build with `#error`. Do not add code paths for other boards.
 
 Board facts used by the code:
 
 - ESP32-P4: `FAN_PWM_PIN` 4, `FAN_PWM_FREQUENCY_HZ` 25000, I2C pins -1 (the selected board's default: SDA 7 / SCL 8 on the ESP32P4 Dev Module, 53 / 54 on the M5Tab5 board entry). Do not use GPIO 14-19 (SDIO link to the on-board ESP32-C6). `SERIAL_TX_CAN_BLOCK` is 1 only with USB CDC on boot (`-DARDUINO_USB_CDC_ON_BOOT=1` in PlatformIO `build_flags`, "USB CDC On Boot: Enabled" in the Arduino IDE).
-- Uno R4: `FAN_PWM_PIN` 9, core default PWM frequency (`FAN_PWM_FREQUENCY_HZ` 0). The I2C pins are fixed (`Wire` = SDA/SCL header, `Wire1` = Qwiic on the WiFi). `I2C_SDA_PIN`/`I2C_SCL_PIN` must stay -1 (`#error` otherwise). `SERIAL_TX_CAN_BLOCK` is 1 on the Minima (native USB), 0 on the WiFi.
 - `STATUS_LED_PIN` is `LED_BUILTIN` if the core variant defines it, else -1.
 
 ## Libraries
@@ -73,7 +70,7 @@ The versions are pinned in `platformio.ini` (`lib_deps`) and in `.github/workflo
 
 Main state: `targetAirspeed` (setpoint), `currentAirspeed` (input), `pidOutput` (PID output, also written by the tuners), `fanPwm` (PWM last written, -1 = never), `kp`/`ki`/`kd`, `controlMode` (`MODE_PID`, `MODE_RELAY_TUNE`, `MODE_STUNE`), `pressureAverageSamples`, `pressureOffset`, `invalidPressureReads`, `airDensity`, `airTemperatureC`, `noAirflowDrivenMs`, `myPID` (QuickPID), `sTuner` (`STunePIDTuner *`).
 
-Key functions: `setFanPwm()`, `setFanPwmRateLimited()`, `stopFan()`, `stopAll(reason)`, `pidBumplessStart()`, `applyGains()`, `clampGain()`, `startRelayTune()`, `completeRelayTune()`, `startSTune()`, `abortTuning(reason)`, `finishTuning()`, `calibratePressureSensor()`, `setPressureAverageSamples()`, `setTargetAirspeed()`, `setManualGains()`, `maxAirspeed()`, `printHelp()`, `haltWithError()`. In the helpers: `scanAllI2CBuses()`, `getDeviceBus()`, `probeDeviceBus()`; `STunePIDTuner::startTuning()`, `update()`, `getTunedGains()`, `printReport()`, `reset()`.
+Key functions: `setFanPwm()`, `setFanPwmRateLimited()`, `stopFan()`, `stopAll(reason)`, `pidBumplessStart()`, `applyGains()`, `clampGain()`, `startRelayTune()`, `completeRelayTune()`, `startSTune()`, `abortTuning(reason)`, `finishTuning()`, `calibratePressureSensor()`, `setPressureAverageSamples()`, `setTargetAirspeed()`, `setManualGains()`, `maxAirspeed()`, `printHelp()`, `haltWithError()`. In the helpers: `scanI2CBus()`, `getDeviceBus()`, `probeDeviceBus()`; `STunePIDTuner::startTuning()`, `update()`, `getTunedGains()`, `printReport()`, `reset()`.
 
 Settings are `const` values in the "Settings" section at the top of the `.ino` (for example `MAX_AIRSPEED`, `UPDATE_INTERVAL_MS`, `DEFAULT_AVG_SAMPLES`, `DEFAULT_KP`/`DEFAULT_KI`/`DEFAULT_KD`, `MAX_PWM_CHANGE_PER_CYCLE`, `STUNE_METHOD`). Board settings are `#define`s in `PlatformConfig.h`. Runtime changes (`tune`, `avg`) are not stored; there is no EEPROM or Preferences code.
 
@@ -102,23 +99,21 @@ Settings are `const` values in the "Settings" section at the top of the `.ino` (
 
 ## How to check a build
 
-- **CI:** the workflow "Compile sketch" (`.github/workflows/compile-sketch.yml`) runs on every push and pull request (and on manual start). Job `platformio` runs `pio run` for the four environments of `platformio.ini`. Job `compile` runs `arduino/compile-sketches` for the four FQBNs above with the pinned library versions and reports warnings. A change is ready only when all eight jobs pass.
-- **PlatformIO (local, primary):** `pio run -e esp32p4`, `pio run -e esp32p4_r3`, `pio run -e uno_r4_minima`, `pio run -e uno_r4_wifi`.
+- **CI:** the workflow "Compile sketch" (`.github/workflows/compile-sketch.yml`) runs on every push and pull request (and on manual start). Job `platformio` runs `pio run` for the two environments of `platformio.ini`. Job `compile` runs `arduino/compile-sketches` for the two FQBNs above with the pinned library versions and reports warnings. A change is ready only when all five jobs pass.
+- **PlatformIO (local, primary):** `pio run -e esp32p4`, `pio run -e esp32p4_r3`.
 - **arduino-cli (local, for the Arduino IDE alternative):**
 
   ```sh
   URL=https://espressif.github.io/arduino-esp32/package_esp32_index.json
   arduino-cli core update-index --additional-urls "$URL"
   arduino-cli core install esp32:esp32@3.3.12 --additional-urls "$URL"
-  arduino-cli core install arduino:renesas_uno
   ARDUINO_LIBRARY_ENABLE_UNSAFE_INSTALL=true arduino-cli lib install --git-url \
     https://github.com/Dlloydev/QuickPID.git#3.1.9 \
     https://github.com/Dlloydev/sTune.git#2.4.0 \
     https://github.com/DFRobot/DFRobot_LWLP.git#V1.0.0 \
     https://github.com/DFRobot/DFRobot_RTU.git#V1.0.6 \
     https://github.com/DFRobot/DFRobot_BMP58X.git#v1.0.1
-  for fqbn in esp32:esp32:esp32p4 esp32:esp32:esp32p4:ChipVariant=postv3 \
-              arduino:renesas_uno:minima arduino:renesas_uno:unor4wifi; do
+  for fqbn in esp32:esp32:esp32p4 esp32:esp32:esp32p4:ChipVariant=postv3; do
     arduino-cli compile --fqbn "$fqbn" --warnings all EDU-Wind-Tunnel || break
   done
   ```

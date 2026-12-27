@@ -24,8 +24,6 @@ bool firstWordIsWifi(const char *line) {
 
 }  // namespace
 
-#if defined(CONFIG_IDF_TARGET_ESP32P4)
-
 #include <WiFi.h>
 #include <Preferences.h>
 #include <ESPmDNS.h>
@@ -578,24 +576,3 @@ void printStatusFields() {
 }
 
 }  // namespace netlink
-
-#else  // boards with the serial port only
-
-namespace netlink {
-
-void begin() {}
-void service() {}
-
-bool handleWifiCommand(char *line, bool) {
-    if (!firstWordIsWifi(line)) return false;
-    SerialOut.println("[ERROR] Wi-Fi is not available in this board image");
-    return true;
-}
-
-void printStatusFields() {
-    SerialOut.print("|WIFI=UNAVAILABLE");
-}
-
-}  // namespace netlink
-
-#endif

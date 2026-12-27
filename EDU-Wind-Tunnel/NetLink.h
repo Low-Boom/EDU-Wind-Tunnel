@@ -3,9 +3,8 @@
 #include <Arduino.h>
 #include "SerialOut.h"
 
-// Communication links of the ESP32-P4 image: control page and HTTP API, MCP and
-// TCP commands, over the USB network link (UsbNet.h) and Wi-Fi. The other
-// supported boards keep the serial port only.
+// Communication links of the ESP32-P4 image: serial, USB network, Wi-Fi,
+// HTTP, TCP and MCP.
 namespace netlink {
 
 // Must match SERIAL_LINE_SIZE in EDU-Wind-Tunnel.ino. It also holds a Wi-Fi
