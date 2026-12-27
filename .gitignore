@@ -10,3 +10,4 @@ build/
 # Python host tools
 __pycache__/
 *.pyc
+tools/net_check/build/

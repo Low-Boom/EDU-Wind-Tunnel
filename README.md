@@ -23,8 +23,8 @@ Developed for use with the [Modular Wind Tunnel for STEM Education](https://www.
 - Automatic search for both sensors on the I2C buses of the board.
 - Safety functions that stop the fan (see [Safety](#safety)).
 - Board-hosted GUI with velocity-versus-time plot and pressure/barometer readouts (ESP32-P4).
-- Wi-Fi setup, HTTP control and TCP port 4242 using the same command parser (ESP32-P4).
-- Host-side MCP server for agent control (see [NETWORK.md](NETWORK.md)).
+- Control page over the USB cable or Wi-Fi, and TCP port 4242 with the serial command set (ESP32-P4).
+- MCP server on the board for agent control (ESP32-P4, see [NETWORK.md](NETWORK.md)).
 
 ## Supported hardware
 
@@ -46,6 +46,8 @@ You also need:
 [HARDWARE.md](HARDWARE.md) gives the parts list, the pins, and the wiring for each board and fan.
 
 ## Safety
+
+**WARNING:** The network links of the ESP32-P4 have no password. Every computer that can reach the board can start the fan (see [NETWORK.md](NETWORK.md)).
 
 **WARNING:** Connect the fan to its own power supply. Do not power the fan from the microcontroller board.
 
@@ -94,7 +96,7 @@ PlatformIO is the recommended tool. `platformio.ini` sets the board package, the
 6. Upload: click **Upload** in the PlatformIO toolbar, or type `pio run -e esp32p4 -t upload`. Use the name of your environment.
 7. Open the serial monitor: click **Serial Monitor** in the PlatformIO toolbar, or type `pio device monitor -e esp32p4`. `platformio.ini` sets the speed (115200 baud). The monitor shows what you type and sends the line when you press Enter, with an LF line ending.
 
-   ESP32-P4: the firmware sends its serial output to UART0. Connect the computer to the USB port of the board that goes through the USB-UART bridge (on many boards, the port with the label "UART"). The USB port of the chip itself (USB Serial/JTAG) shows only the boot messages of the chip. Upload operates through the two ports. To use the USB port of the chip for the serial monitor, add `-DARDUINO_USB_MODE=1 -DARDUINO_USB_CDC_ON_BOOT=1` to `build_flags` (see `Skipped:<n>` in [Serial output](#serial-output) for the effect on the output).
+   ESP32-P4: the firmware sends its serial output to UART0. Connect the computer to the USB port of the board that goes through the USB-UART bridge (on many boards, the port with the label "UART"). The USB port of the chip itself is the network link for the control page (see [NETWORK.md](NETWORK.md)). Upload through the UART port. To use the USB port of the chip for the serial monitor, add `-DARDUINO_USB_MODE=1 -DARDUINO_USB_CDC_ON_BOOT=1` to `build_flags` (see `Skipped:<n>` in [Serial output](#serial-output) for the effect on the output).
 8. Reset the board. Keep the tunnel still: no airflow, both pitot ports open to the room. The start-up does these steps:
     - The firmware waits 2 s for the serial monitor. Then it shows the version and the board.
     - It starts the I2C bus and searches for the sensors. The scan shows only the barometric sensor (`0x47` or `0x46`). The differential pressure sensor (address `0x00`) is not in the scan. This is normal.
@@ -177,9 +179,8 @@ Type one command on a line. Then send the line (press Enter).
 | `help` | Shows the command list. | |
 | `status` | Shows velocity, target, PWM, differential pressure, barometer pressure, temperature, density, mode, gains and Wi-Fi state. | Available during an auto-tune. |
 | `wifi status` | Shows Wi-Fi state, SSID, address and ports. | |
-| `wifi ssid <name>` / `wifi pass [password]` | Stores Wi-Fi settings over USB serial. No passphrase value means an open network. | USB serial only; fan must be stopped. |
-| `wifi token <value>` | Stores the HTTP/TCP command token over USB serial. | USB serial only; 8-63 visible ASCII characters without spaces. |
-| `wifi on` / `wifi off` / `wifi clear` | Join, switch off, or erase the stored Wi-Fi setup over USB serial. | USB serial only; fan must be stopped. |
+| `wifi ssid <name>` / `wifi pass [password]` | Stores the Wi-Fi setup. No passphrase value means an open network. | Not over Wi-Fi; fan must be stopped. |
+| `wifi on` / `wifi off` / `wifi clear` | Join, switch off, or erase the stored Wi-Fi setup. | Not over Wi-Fi; fan must be stopped. |
 
 Rules:
 

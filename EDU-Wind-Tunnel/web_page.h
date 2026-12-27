@@ -33,13 +33,14 @@ static const char kWebPage[] PROGMEM = R"HTML(<!doctype html>
 <form id="averageForm" class="row"><label>Average N <input id="average" type="number" min="1" max="50" step="1" required></label><button>Set average</button></form>
 </div><div class="controls"><button id="relayTune" class="secondary">Relay tune</button><button id="stune" class="secondary">sTune</button><button id="calibrate" class="secondary">Calibrate pressure</button><button id="help" class="secondary">Help</button></div><p class="hint">Calibration stops the fan and takes about 23 seconds. During a tune, only stop and status are accepted.</p></section>
 <section><h2>Network (Wi-Fi)</h2><div class="grid"><div class="readout"><small>State</small><b id="wifiState">—</b></div><div class="readout"><small>Address</small><b id="wifiIp">—</b></div><div class="readout"><small>Signal</small><b id="wifiRssi">—</b></div></div>
-<div class="controls"><label>Command token <input id="commandToken" type="password" maxlength="63" autocomplete="off"></label></div><p class="hint" id="wifiMessage">Set the command token over USB serial with <code>wifi token &lt;value&gt;</code>. Wi-Fi setup changes are USB-serial only: <code>wifi ssid &lt;name&gt;</code>, <code>wifi pass [password]</code>, <code>wifi on</code>.</p></section>
+<form id="wifiForm" class="controls hidden"><label>Network name <input id="ssid" style="width:200px" maxlength="32" autocomplete="off" required></label><label>Password <input id="wifiPass" type="password" style="width:200px" maxlength="64" autocomplete="new-password"></label><button>Join and Store</button><button type="button" id="wifiOff" class="secondary">Wi-Fi off</button></form><p class="hint" id="wifiMessage">To change the Wi-Fi setup, connect the USB cable and open <code>http://192.168.242.1/</code>.</p></section>
 <section><h2>Command console</h2><div id="console" class="console" aria-live="polite"></div><div class="controls"><input id="commandInput" style="width:70%" placeholder="command, e.g. status or help" aria-label="Command"><button id="sendCommand">Send</button></div></section>
 </main>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-let samples = [], lastTime = null, polling = false;
+const WINDOW_S = 30;
+let samples = [], polling = false;
 function parseStatus(text) {
   const out = {};
   for (const part of text.trim().replace(/^STATUS\|/, "").split("|")) {
@@ -52,15 +53,17 @@ function drawPlot() {
   const w = canvas.width, h = canvas.height, left = 58, right = 18, top = 18, bottom = 42;
   ctx.clearRect(0, 0, w, h); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
   if (samples.length < 2) { ctx.fillStyle = "#52606d"; ctx.fillText("Waiting for velocity samples…", left, h / 2); return; }
-  const times = samples.map(s => s.t), values = samples.map(s => s.v);
-  let t0 = Math.min(...times), t1 = Math.max(...times), v0 = Math.min(...values), v1 = Math.max(...values);
-  if (t1 === t0) t1 = t0 + 1; if (v1 === v0) { v0 = Math.max(0, v0 - 1); v1 += 1; }
+  const values = samples.map(s => s.v), t1 = samples[samples.length - 1].t, t0 = t1 - WINDOW_S;
+  let v0 = Math.min(...values), v1 = Math.max(...values);
+  if (v1 === v0) { v0 = Math.max(0, v0 - 1); v1 += 1; }
   const pad = (v1 - v0) * .1; v0 = Math.max(0, v0 - pad); v1 += pad;
   const x = t => left + (t - t0) / (t1 - t0) * (w - left - right);
   const y = v => top + (v1 - v) / (v1 - v0) * (h - top - bottom);
   ctx.strokeStyle = "#d7dee5"; ctx.fillStyle = "#52606d"; ctx.font = "13px system-ui";
   for (let i = 0; i <= 4; i++) { const v = v0 + (v1 - v0) * i / 4, yy = y(v); ctx.beginPath(); ctx.moveTo(left, yy); ctx.lineTo(w - right, yy); ctx.stroke(); ctx.fillText(v.toFixed(1), 5, yy + 4); }
-  ctx.fillText(t0.toFixed(0) + " s", left, h - 12); ctx.fillText(t1.toFixed(0) + " s", w - right - 45, h - 12);
+  ctx.textAlign = "center";
+  for (let i = 0; i <= WINDOW_S; i += 5) ctx.fillText(i === WINDOW_S ? "now" : i - WINDOW_S + " s", x(t0 + i), h - 22);
+  ctx.fillText("time", (left + w - right) / 2, h - 5); ctx.textAlign = "left";
   ctx.strokeStyle = "#183b56"; ctx.lineWidth = 2; ctx.beginPath(); samples.forEach((s, i) => i ? ctx.lineTo(x(s.t), y(s.v)) : ctx.moveTo(x(s.t), y(s.v))); ctx.stroke();
   ctx.fillStyle = "#183b56"; ctx.fillText("velocity (m/s)", left, 13);
 }
@@ -70,18 +73,18 @@ function render(s) {
   $("density").textContent = s.Density || "—"; $("mode").textContent = s.Mode || "—";
   $("gains").textContent = "Kp " + (s.Kp || "—") + " · Ki " + (s.Ki || "—") + " · Kd " + (s.Kd || "—") + " · average " + (s.Avg || "—");
   $("wifiState").textContent = s.WIFI || "—"; $("wifiIp").textContent = s.IP || "—"; $("wifiRssi").textContent = s.RSSI ? s.RSSI + " dBm" : "—";
-  const t = Number(s.t); if (Number.isFinite(t) && t !== lastTime) { samples.push({t, v: Number(s.V) || 0}); if (samples.length > 120) samples.shift(); lastTime = t; }
+  const t = performance.now() / 1000; samples.push({t, v: Number(s.V) || 0}); samples = samples.filter(p => p.t >= t - WINDOW_S);
   drawPlot();
 }
 async function poll() {
   if (polling) return; polling = true;
-  try { const r = await fetch("/api/state", {cache: "no-store", headers: {"X-EDU-Wind-Tunnel": $("commandToken").value}}); if (!r.ok) throw new Error(await r.text()); const s = parseStatus(await r.text()); $("connection").textContent = "Connected"; render(s); }
+  try { const r = await fetch("/api/state", {cache: "no-store", headers: {"X-EDU-Wind-Tunnel": "1"}}); if (!r.ok) throw new Error(await r.text()); const s = parseStatus(await r.text()); $("connection").textContent = "Connected"; render(s); }
   catch (e) { $("connection").textContent = "Disconnected"; }
   finally { polling = false; }
 }
 function log(text) { const box = $("console"); box.textContent += text + (text.endsWith("\n") ? "" : "\n"); box.scrollTop = box.scrollHeight; }
 async function command(line, show = true) {
-  const r = await fetch("/api/command", {method: "POST", headers: {"Content-Type": "text/plain", "X-EDU-Wind-Tunnel": $("commandToken").value}, body: line});
+  const r = await fetch("/api/command", {method: "POST", headers: {"Content-Type": "text/plain", "X-EDU-Wind-Tunnel": "1"}, body: line});
   const text = await r.text(); if (!r.ok) throw new Error(text); if (show) log(text); return text;
 }
 async function run(line) { try { await command(line); await poll(); } catch (e) { log("ERR " + e.message); } }
@@ -93,7 +96,20 @@ $("calibrate").addEventListener("click", () => { if (confirm("Stop the fan and c
 $("help").addEventListener("click", () => run("help")); $("sendCommand").addEventListener("click", () => { const line = $("commandInput").value; if (line) { $("commandInput").value = ""; run(line); } });
 $("commandInput").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("sendCommand").click(); } });
 document.addEventListener("keydown", e => { if (e.key === "Escape") run("stop"); });
-$("commandToken").addEventListener("change", poll);
+// The board accepts Wi-Fi changes only from a host on the USB cable.
+if (location.hostname === "192.168.242.1") {
+  $("wifiForm").classList.remove("hidden");
+  $("wifiMessage").textContent = "Stop the fan first. Leave the password empty for an open network. The board stores the setup and joins at each power-up.";
+}
+$("wifiForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  try {
+    for (const line of ["wifi ssid " + $("ssid").value, "wifi pass " + $("wifiPass").value, "wifi on"])
+      if ((await command(line)).includes("[ERROR]")) return;
+    $("wifiPass").value = "";
+  } catch (err) { log("ERR " + err.message); }
+});
+$("wifiOff").addEventListener("click", () => run("wifi off"));
 poll(); setInterval(poll, 1000);
 </script>
 </body>

@@ -1,74 +1,82 @@
 # Network, GUI and MCP
 
-## Boards
+The ESP32-P4 images (`esp32p4`, `esp32p4_r3`) serve a control page, an HTTP API, an MCP server and a TCP command server. The ESP32-P4 runs all of them. The ESP32-C6 on the board supplies the Wi-Fi (ESP-Hosted). The Uno R4 images have the serial port only.
 
-The ESP32-P4 images (`esp32p4` and `esp32p4_r3`) include the board-hosted web GUI, Wi-Fi station setup, HTTP command endpoint and TCP command server. The ESP32-C6 coprocessor provides Wi-Fi through ESP-Hosted. The Uno R4 Minima and Uno R4 WiFi images retain USB-serial control only; their Wi-Fi hardware is not used by this implementation.
+**WARNING:** There is no password. Every computer that can reach the board can start the fan. Use a trusted network.
 
-## Connect and authenticate
+**WARNING:** The fan keeps running when the connection is lost or the page is closed. Keep a switch for the fan power within reach.
 
-Configure Wi-Fi and a command token over USB serial while the fan is stopped:
+## Connect over USB
+
+The Waveshare ESP32-P4-WIFI6-Touch-LCD-7B has two USB-C connectors:
+
+| Connector | Use |
+|---|---|
+| USB TO UART | Upload, serial monitor and serial commands |
+| USB 1.1 (direct to the ESP32-P4, GPIO 24/25) | Network link: control page, HTTP, MCP, TCP |
+
+1. Connect the USB 1.1 connector to the computer.
+2. Wait until the start-up calibration is complete (about 25 s).
+3. Open `http://192.168.242.1/`. Type `http://` also.
+
+The board appears as a network adapter, and the computer gets the address 192.168.242.2. Wi-Fi is not necessary. Connect one board at a time: all boards have the same USB address.
+
+If you build with USB CDC on boot, the serial port uses this connector and the network link is off.
+
+## Set up Wi-Fi
+
+On the page at `http://192.168.242.1/`, type the network name and the password in the **Network (Wi-Fi)** card. Then click **Join and Store**. The board stores the setup in flash as plain text and joins at each power-up.
+
+The same setup with serial commands:
 
 ```
 wifi ssid Lab Network
 wifi pass correct horse
-wifi token a-long-random-token
 wifi on
 wifi status
 ```
 
-Use `wifi pass` with no value for an open network. `wifi off` stops the radio but keeps the setup. `wifi clear` erases the stored name, passphrase and command token. Wi-Fi setup and token changes are USB-serial only and are refused while the fan is running or a tuner is active. Settings are stored in NVS flash as plain text.
+`wifi pass` without a value is for an open network. `wifi off` keeps the setup. `wifi clear` erases it. The board accepts changes only over a cable (serial or USB network) and only while the fan is stopped.
 
-Open `http://edu-wind-tunnel.local/` or `http://<board-address>/`. Enter the command token in the **Network (Wi-Fi)** card. The GUI shows velocity versus time, differential pressure, barometer pressure, temperature, air density, controller state and the command console.
-
-The TCP command server listens on port **4242**. Authenticate first, then send existing command lines:
-
-```
-AUTH a-long-random-token
-stop
-status
-```
-
-A successful handshake returns `OK`. The reply to each command is the same firmware text that the command produces. Commands must end with CR or LF; a partial line is discarded when the connection closes. Each protocol has two active slots and a pre-authentication slot. While one unauthenticated active connection exists, a new client must present a valid token before it can enter the other active slot. Unauthenticated connections expire after 2 seconds; authenticated connections have a 15-second deadline, restarted after each reply. Only a complete `stop` or `0` line is drained from a dead TCP peer.
-
-The board links do not use TLS. The token prevents unauthenticated LAN control, but it is sent in cleartext. Use a random token of at least 16 characters and a trusted laboratory network. A LAN connection flood can still delay HTTP STOP. A lost network connection does not stop the fan. Use `0`, `stop`, the GUI **STOP** button, or Esc to stop it; disconnect fan power if control is unavailable.
-
-## HTTP endpoints
-
-- `GET /` — embedded GUI; no command token is required to download the shell.
-- `GET /api/state` — one `STATUS|key=value|...` line with current measurements and settings.
-- `POST /api/command` — body is one command line. The response body is the command reply.
-
-Both API endpoints require a valid Host header (the board IP or `edu-wind-tunnel[.local]`) and this header with the exact stored token:
-
-```
-X-EDU-Wind-Tunnel: a-long-random-token
-```
-
-Example:
-
-```sh
-curl -H 'X-EDU-Wind-Tunnel: a-long-random-token' --data-binary 'status' http://192.168.1.37/api/command
-```
-
-The Host check also rejects DNS-rebinding requests. The custom header and token prevent foreign web pages from sending commands without the secret.
+Then open `http://edu-wind-tunnel.local/` or `http://<board address>/`.
 
 ## MCP
 
-The host-side MCP server uses the official Python MCP v2 SDK and calls the board HTTP API. It exposes tools for target airspeed, stop, PID gains, relay tune, sTune, pressure calibration, pressure averaging, status, and arbitrary existing command lines.
+The board is an MCP server (streamable HTTP) at `http://<board address>/mcp`, or `http://192.168.242.1/mcp` over USB. Give this URL to the MCP client; no program on the computer is necessary. For example:
 
 ```sh
-python -m pip install -r tools/requirements-mcp.txt
-export EDU_WIND_TUNNEL_TOKEN='a-long-random-token'
-python tools/mcp_server.py --host 192.168.1.37
+claude mcp add --transport http wind-tunnel http://192.168.242.1/mcp
 ```
 
-The server uses stdio transport. Configure an MCP client to run that command with the board address and token. `EDU_WIND_TUNNEL_HOST` and `EDU_WIND_TUNNEL_TOKEN` can supply those values instead of the options. Calibration commands use a 60-second HTTP timeout. The MCP bridge is in this repository; it does not require a second firmware image.
+Tools: `set_target`, `stop`, `set_gains`, `relay_tune`, `start_stune`, `calibrate`, `set_average`, `get_status`, and `send_command` for each other serial command.
 
-## Verification
+## TCP
+
+Port **4242** accepts the serial command set, one command per line (CR or LF at the end). The reply is the text that the serial port shows. Two hosts can connect at the same time. The live data lines go to the serial port only; use `status` for the present values.
+
+## HTTP
+
+- `GET /`: the control page
+- `GET /api/state`: one line, `STATUS|key=value|...`
+- `POST /api/command`: the body is one command line, the response is its reply
+- `POST /mcp`: MCP
+
+The two `/api` addresses need the header `X-EDU-Wind-Tunnel` with any value, and the board's address or name as `Host`. This is not a password. It prevents that the web page of another site controls the fan through your browser.
 
 ```sh
-pio run -e esp32p4 -e esp32p4_r3 -e uno_r4_minima -e uno_r4_wifi
-python -m unittest discover -s tools -p 'test_*.py'
+curl -H 'X-EDU-Wind-Tunnel: 1' --data-binary 'status' http://192.168.242.1/api/command
 ```
 
-The MCP tests run when the SDK from `tools/requirements-mcp.txt` is installed. Hardware Wi-Fi, TCP, authentication and sensor behavior still requires a board attached to the tunnel.
+## Limits
+
+- During `recal` (about 23 s) all links wait.
+- Many connections from the network can delay a stop command.
+
+## Test on a computer
+
+`tools/net_check` runs the HTTP, TCP and MCP code with a pretend tunnel. It does not test the USB driver, the Wi-Fi radio or the sensors.
+
+```sh
+pip install ziglang "mcp>=2"
+python tools/net_check/run.py
+```

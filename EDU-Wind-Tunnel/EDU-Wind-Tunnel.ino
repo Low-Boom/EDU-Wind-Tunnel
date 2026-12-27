@@ -224,7 +224,7 @@ size_t serialLineLength = 0;
 bool serialLineTooLong = false;
 unsigned long lastSerialCharTime = 0;
 bool lineEndingSeen = false;             // a CR or LF has arrived: no idle timeout
-bool g_fromNetwork = false;              // true only during executeCommandForLink()
+bool g_wifiSetupAllowed = true;          // false while a command from Wi-Fi runs
 
 // ===========================================================================
 // Forward declarations
@@ -1155,19 +1155,7 @@ void endSerialLine() {
     serialLineTooLong = false;
 }
 
-bool isStopCommandLine(const char *line) {
-    if (strlen(line) >= SERIAL_LINE_SIZE) return false;
-    char buffer[SERIAL_LINE_SIZE];
-    strcpy(buffer, line);
-    char *words[MAX_COMMAND_WORDS];
-    int count = splitWords(buffer, words, MAX_COMMAND_WORDS);
-    if (count == 0) return false;
-    if (wordIs(words[0], "stop")) return true;
-    float number = 0.0;
-    return count == 1 && parseDecimal(words[0], number) && number == 0.0;
-}
-
-void executeCommandForLink(const char *line, CommandCapture &capture) {
+void executeCommandForLink(const char *line, CommandCapture &capture, bool overUsb) {
     capture.clear();
     if (strlen(line) >= SERIAL_LINE_SIZE) {
         capture.println("[ERROR] Line too long - ignored");
@@ -1176,9 +1164,9 @@ void executeCommandForLink(const char *line, CommandCapture &capture) {
     char buffer[SERIAL_LINE_SIZE];
     strcpy(buffer, line);
     SerialOut.setCapture(&capture);
-    g_fromNetwork = true;
+    g_wifiSetupAllowed = overUsb;
     handleCommand(buffer);
-    g_fromNetwork = false;
+    g_wifiSetupAllowed = true;
     SerialOut.setCapture(nullptr);
     if (capture.overflow()) {
         capture.clear();
@@ -1194,7 +1182,7 @@ bool networkConfigAllowed() {
 void handleCommand(char *line) {
     // Wi-Fi commands can contain spaces in the SSID or passphrase, so they
     // are parsed before the original four-word command splitter.
-    if (netlink::handleWifiCommand(line)) return;
+    if (netlink::handleWifiCommand(line, g_wifiSetupAllowed)) return;
 
     char *words[MAX_COMMAND_WORDS];
     int count = splitWords(line, words, MAX_COMMAND_WORDS);
@@ -1398,7 +1386,6 @@ void printHelp() {
     SerialOut.println("  wifi status          Show Wi-Fi state, address and TCP/HTTP ports");
     SerialOut.println("  wifi ssid <name>     Store a Wi-Fi network name (fan must be stopped)");
     SerialOut.println("  wifi pass [password] Store a passphrase; no value means an open network");
-    SerialOut.println("  wifi token <value>   Store the HTTP/TCP command token (USB serial only)");
     SerialOut.println("  wifi on|off|clear    Join, switch off, or erase the stored Wi-Fi setup");
     SerialOut.print  ("Auto-tunes need a target of at least "); SerialOut.print(MIN_TUNE_SETPOINT, 1);
     SerialOut.println(" m/s. During a tune only 0, stop or status is accepted.");
