@@ -22,6 +22,9 @@ Developed for use with the [Modular Wind Tunnel for STEM Education](https://www.
 - Zero calibration of the differential pressure sensor at start-up and on command.
 - Automatic search for both sensors on the I2C buses of the board.
 - Safety functions that stop the fan (see [Safety](#safety)).
+- Board-hosted GUI with velocity-versus-time plot and pressure/barometer readouts (ESP32-P4).
+- Wi-Fi setup, HTTP control and TCP port 4242 using the same command parser (ESP32-P4).
+- Host-side MCP server for agent control (see [NETWORK.md](NETWORK.md)).
 
 ## Supported hardware
 
@@ -172,13 +175,18 @@ Type one command on a line. Then send the line (press Enter).
 | `recal` or `recal <N>` | Stops the fan, waits 15 s, and takes `<N>` samples for a new zero offset. The target airspeed stays 0. | `<N>` = 5-100, default 50. The firmware reads no commands during `recal`. |
 | `avg <N>` | Sets the length of the moving average of the pressure. | 1-50, default 5. A longer average adds delay to the control loop. |
 | `help` | Shows the command list. | |
+| `status` | Shows velocity, target, PWM, differential pressure, barometer pressure, temperature, density, mode, gains and Wi-Fi state. | Available during an auto-tune. |
+| `wifi status` | Shows Wi-Fi state, SSID, address and ports. | |
+| `wifi ssid <name>` / `wifi pass [password]` | Stores Wi-Fi settings over USB serial. No passphrase value means an open network. | USB serial only; fan must be stopped. |
+| `wifi token <value>` | Stores the HTTP/TCP command token over USB serial. | USB serial only; 8-63 visible ASCII characters without spaces. |
+| `wifi on` / `wifi off` / `wifi clear` | Join, switch off, or erase the stored Wi-Fi setup over USB serial. | USB serial only; fan must be stopped. |
 
 Rules:
 
 - Keywords are not case-sensitive (`Stop`, `TUNE`). Spaces or tabs separate the words.
 - Type numbers as plain decimals: `12`, `-3`, `7.5`. The firmware does not accept `1e3`, `10abc`, or `1,5`.
-- A line can have 63 characters or fewer. The firmware ignores a longer line and shows `[ERROR] Line too long (max 63 characters) - ignored`.
-- During an auto-tune, the firmware accepts only `0` or `stop`. Other commands (also `help`) get `[BUSY] Tuning in progress - type 0 or stop to abort`.
+- A line can have 127 characters or fewer. The firmware ignores a longer line and shows `[ERROR] Line too long (max 127 characters) - ignored`.
+- During an auto-tune, the firmware accepts only `0`, `stop` and the `status` query. Other commands get `[BUSY] Tuning in progress - type 0 or stop to abort`.
 - The firmware reads commands once per update (200 ms).
 - The firmware does not store the gains or the averaging length. After a reset, it uses the defaults again (see [Configuration](#configuration)). After an auto-tune, the firmware shows a command that sets the same gains again, for example `[TUNE] To reuse these gains later: tune 16.851 7.263 14.660`.
 
@@ -270,7 +278,7 @@ To change a default, edit the constant, then upload again. The `.ino` constants 
 
 - The default gains (Kp 25, Ki 10, Kd 15) are a starting point. Tune the controller on your tunnel and make sure that it is stable.
 - The stop command (`0` or `stop`) does not work in these conditions:
-  - The line has more than 63 characters (also a line that starts with `stop`).
+  - The line has more than 127 characters (also a line that starts with `stop`).
   - `recal` runs (about 23 s with 50 samples). The fan is already stopped.
   - The firmware halted after a `[FATAL]` message. The fan is off.
 - Each `stune` run loses at least 16 bytes of heap memory (a known problem of the sTune 2.4.0 library). Many runs fit into memory. A reset frees the memory.
@@ -288,6 +296,7 @@ You can control the firmware from an Android phone with the [Serial USB Terminal
 | File | Content |
 |---|---|
 | [HARDWARE.md](HARDWARE.md) | Tunnel changes, parts list, pins, wiring, pitot tubes |
+| [NETWORK.md](NETWORK.md) | Wi-Fi, GUI, HTTP, TCP and MCP setup |
 | [TUNING_GUIDE.md](TUNING_GUIDE.md) | How the controller works, manual tuning, relay auto-tune, sTune |
 | [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) | Library versions and licenses, tunnel design license |
 | [platformio.ini](platformio.ini) | PlatformIO environments, library versions and serial monitor settings |

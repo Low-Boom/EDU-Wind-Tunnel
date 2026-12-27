@@ -6,3 +6,7 @@ build/
 
 # Editor files (PlatformIO generates them with local paths)
 .vscode/
+
+# Python host tools
+__pycache__/
+*.pyc

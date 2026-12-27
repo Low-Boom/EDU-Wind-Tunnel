@@ -29,6 +29,7 @@
 #include "I2CScanner.h"
 #include "STunePIDTuner.h"
 #include "SerialOut.h"           // all text output (bounded wait), serialHasRoom()
+#include "NetLink.h"             // USB, Wi-Fi, TCP and HTTP command links
 
 // ===========================================================================
 // Settings
@@ -146,7 +147,7 @@ const float NO_AIRFLOW_SPEED = 1.0;                  // m/s
 const unsigned long NO_AIRFLOW_TIMEOUT_MS = 15000;   // driven time without airflow
 
 // Serial input (one line is collected without blocking loop())
-const size_t SERIAL_LINE_SIZE = 64;      // buffer size incl. the terminating '\0'
+const size_t SERIAL_LINE_SIZE = netlink::COMMAND_LINE_SIZE;      // buffer size incl. the terminating '\0'
 const int MAX_COMMAND_WORDS = 4;         // longest command: tune <Kp> <Ki> <Kd>
 // Until the first CR or LF arrives, a line also ends after this long without
 // a new character, so the serial monitor's "No line ending" setting works too.
@@ -178,6 +179,8 @@ bool pressureBufferFilled = false;
 int invalidPressureReads = 0;            // invalid readings in a row
 float airDensity = SEA_LEVEL_AIR_DENSITY;
 float airTemperatureC = 15.0;
+float barometricPressurePa = 101325.0;  // last valid BMP585 pressure, Pa
+float currentPressurePa = 0.0;          // averaged differential pressure, Pa
 
 // --- Control ---
 // What loop() does with the fan: closed-loop PID or one of the auto-tuners.
@@ -221,6 +224,7 @@ size_t serialLineLength = 0;
 bool serialLineTooLong = false;
 unsigned long lastSerialCharTime = 0;
 bool lineEndingSeen = false;             // a CR or LF has arrived: no idle timeout
+bool g_fromNetwork = false;              // true only during executeCommandForLink()
 
 // ===========================================================================
 // Forward declarations
@@ -274,6 +278,7 @@ void setManualGains(const char *kpText, const char *kiText, const char *kdText);
 // Output
 void printBanner();
 void printHelp();
+void printStatus();
 void printDataLine(unsigned long now, float pressure);
 void warnIfSlowPass(unsigned long passMs);
 [[noreturn]] void haltWithError(const char *msg);
@@ -371,6 +376,7 @@ void setup() {
     printHelp();
     SerialOut.println("=====================================\n");
 
+    netlink::begin();                 // stored Wi-Fi setup; radio starts with the fan off
     runStartTime = millis();
     lastUpdate = millis();
 }
@@ -380,12 +386,22 @@ void loop() {
     // processed sample, so it is serviced on every pass, not only every 200 ms.
     if (controlMode == MODE_STUNE) runSTune();
 
+    // Network input is serviced on every pass, not only every 200 ms. Socket
+    // reads and writes are nonblocking; a command itself has the same runtime
+    // characteristics as the original serial command.
+    netlink::service();
+
+    // A network command may have started a tune between sensor updates. Apply
+    // the same invalid-pressure stop before that tune can drive the fan.
+    checkPressureSensor();
+
     unsigned long now = millis();
     if (now - lastUpdate < UPDATE_INTERVAL_MS) return;
     lastUpdate = now;
 
     // 1. Sensors: fresh airspeed for both the commands and the controller
     float pressure = readPressureAveraged();
+    currentPressurePa = pressure;
     currentAirspeed = calcAirspeed(pressure, readAirDensity());
 
     // 2. User commands, accepted in every mode (stop must always work)
@@ -647,6 +663,7 @@ float readAirDensity() {
         return airDensity;
     }
     airTemperatureC = tempC;
+    barometricPressurePa = pressurePa;
     airDensity = pressurePa / (AIR_GAS_CONSTANT * (tempC + 273.15));
     return airDensity;
 }
@@ -1138,8 +1155,47 @@ void endSerialLine() {
     serialLineTooLong = false;
 }
 
+bool isStopCommandLine(const char *line) {
+    if (strlen(line) >= SERIAL_LINE_SIZE) return false;
+    char buffer[SERIAL_LINE_SIZE];
+    strcpy(buffer, line);
+    char *words[MAX_COMMAND_WORDS];
+    int count = splitWords(buffer, words, MAX_COMMAND_WORDS);
+    if (count == 0) return false;
+    if (wordIs(words[0], "stop")) return true;
+    float number = 0.0;
+    return count == 1 && parseDecimal(words[0], number) && number == 0.0;
+}
+
+void executeCommandForLink(const char *line, CommandCapture &capture) {
+    capture.clear();
+    if (strlen(line) >= SERIAL_LINE_SIZE) {
+        capture.println("[ERROR] Line too long - ignored");
+        return;
+    }
+    char buffer[SERIAL_LINE_SIZE];
+    strcpy(buffer, line);
+    SerialOut.setCapture(&capture);
+    g_fromNetwork = true;
+    handleCommand(buffer);
+    g_fromNetwork = false;
+    SerialOut.setCapture(nullptr);
+    if (capture.overflow()) {
+        capture.clear();
+        capture.println("[ERROR] Command reply was too long");
+    }
+}
+
+bool networkConfigAllowed() {
+    return controlMode == MODE_PID && targetAirspeed <= 0 && fanPwm == 0;
+}
+
 // Run one command line. Keywords are case-insensitive.
 void handleCommand(char *line) {
+    // Wi-Fi commands can contain spaces in the SSID or passphrase, so they
+    // are parsed before the original four-word command splitter.
+    if (netlink::handleWifiCommand(line)) return;
+
     char *words[MAX_COMMAND_WORDS];
     int count = splitWords(line, words, MAX_COMMAND_WORDS);
     if (count == 0) return;              // blank line
@@ -1147,6 +1203,12 @@ void handleCommand(char *line) {
     const char *cmd = words[0];
     float number = 0.0;
     bool isNumber = parseDecimal(cmd, number);
+
+    // Status is a query, so it remains available while a tuner is running.
+    if (wordIs(cmd, "status")) {
+        printStatus();
+        return;
+    }
 
     // Stop works in every mode, including during a tune. A stop must never
     // be refused, so any line that starts with "stop" counts ("stop now").
@@ -1332,9 +1394,38 @@ void printHelp() {
     SerialOut.print(MIN_AVG_SAMPLES); SerialOut.print("-"); SerialOut.print(MAX_AVG_SAMPLES);
     SerialOut.println(")");
     SerialOut.println("  help                 Show this list");
+    SerialOut.println("  status               Show velocity, pressures, barometer and controller state");
+    SerialOut.println("  wifi status          Show Wi-Fi state, address and TCP/HTTP ports");
+    SerialOut.println("  wifi ssid <name>     Store a Wi-Fi network name (fan must be stopped)");
+    SerialOut.println("  wifi pass [password] Store a passphrase; no value means an open network");
+    SerialOut.println("  wifi token <value>   Store the HTTP/TCP command token (USB serial only)");
+    SerialOut.println("  wifi on|off|clear    Join, switch off, or erase the stored Wi-Fi setup");
     SerialOut.print  ("Auto-tunes need a target of at least "); SerialOut.print(MIN_TUNE_SETPOINT, 1);
-    SerialOut.println(" m/s. During a tune only 0 or stop is accepted.");
+    SerialOut.println(" m/s. During a tune only 0, stop or status is accepted.");
     SerialOut.println("DATA: time | V airspeed | SP target | PWM 0-255 | P pitot Pa | Temp C | Err SP-V");
+}
+
+// Machine-readable snapshot shared by the GUI and the MCP client. Fields are
+// key=value pairs so no JSON library is needed on the board.
+void printStatus() {
+    const char *mode = controlMode == MODE_RELAY_TUNE ? "RELAY_TUNE"
+                       : controlMode == MODE_STUNE ? "STUNE" : "PID";
+    SerialOut.print("STATUS|t=");
+    SerialOut.print((millis() - runStartTime) / 1000);
+    SerialOut.print("|V="); SerialOut.print(currentAirspeed, 2);
+    SerialOut.print("|SP="); SerialOut.print(targetAirspeed, 2);
+    SerialOut.print("|PWM="); SerialOut.print(fanPwm);
+    SerialOut.print("|P="); SerialOut.print(currentPressurePa, 2);
+    SerialOut.print("|Baro="); SerialOut.print(barometricPressurePa, 2);
+    SerialOut.print("|Temp="); SerialOut.print(airTemperatureC, 1);
+    SerialOut.print("|Density="); SerialOut.print(airDensity, 4);
+    SerialOut.print("|Mode="); SerialOut.print(mode);
+    SerialOut.print("|Kp="); SerialOut.print(kp, 3);
+    SerialOut.print("|Ki="); SerialOut.print(ki, 3);
+    SerialOut.print("|Kd="); SerialOut.print(kd, 3);
+    SerialOut.print("|Avg="); SerialOut.print(pressureAverageSamples);
+    netlink::printStatusFields();
+    SerialOut.println();
 }
 
 // One line per update interval (format in the header comment). The relay

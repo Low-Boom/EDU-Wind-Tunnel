@@ -15,6 +15,7 @@ SerialOutput SerialOut;
 #if SERIAL_TX_CAN_BLOCK
 
 size_t SerialOutput::write(const uint8_t *buffer, size_t size) {
+    if (_capture) return _capture->write(buffer, size);
     // After a loss, continue only once the host reads again, and say first
     // how much was lost.
     if (_lostBytes > 0) {
@@ -59,6 +60,7 @@ bool SerialOutput::reportLostOutput() {
 #else
 
 size_t SerialOutput::write(const uint8_t *buffer, size_t size) {
+    if (_capture) return _capture->write(buffer, size);
     return Serial.write(buffer, size);
 }
 
