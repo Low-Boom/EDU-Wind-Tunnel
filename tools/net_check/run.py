@@ -100,7 +100,8 @@ def check_http():
 
 
 def check_tcp():
-    assert tcp(b"7\r\nstatus\r\n").count("7.00") == 2
+    out = tcp(b"7\r\nstatus\r\n")
+    assert "New target: 7.00" in out and "SP=7.00" in out
     assert tcp(b"help\nhelp\nstatus\n").count("0123456789\r\n") == 100   # no reply is cut off
     assert "SP=7.00" in tcp(b"3") + tcp(b"status\n")                       # a partial line does not run
     tcp(b"stop\n")
